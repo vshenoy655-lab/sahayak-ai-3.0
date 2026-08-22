@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sahayak AI - Citizen Assistant</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .bot-msg { background: white; border-radius: 18px 18px 18px 2px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
+        .user-msg { background: #2563eb; color: white; border-radius: 18px 18px 2px 18px; align-self: flex-end; }
+        .pulse { animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(59,130,246,0.7); } 70% { transform: scale(1.1); box-shadow: 0 0 0 10px rgba(59,130,246,0); } 100% { transform: scale(1); } }
+        #chat-window { scroll-behavior: smooth; }
+    </style>
+</head>
+<body class="bg-slate-100 h-screen flex flex-col items-center">
+
+    <!-- Header -->
+    <header class="w-full max-w-md bg-white p-4 shadow-sm flex items-center justify-between">
+        <div class="flex items-center gap-2">
+            <div class="bg-blue-600 p-2 rounded-lg text-white"><i class="fas fa-robot"></i></div>
+            <h1 class="font-bold text-gray-800">Sahayak AI</h1>
+        </div>
+        <button onclick="location.reload()" class="text-xs font-bold text-gray-400 uppercase">Reset</button>
+    </header>
+
+    <!-- App Container -->
+    <div class="w-full max-w-md flex-1 flex flex-col bg-slate-50 overflow-hidden relative">
+        
+        <!-- Chat History -->
+        <div id="chat-window" class="flex-1 overflow-y-auto p-4 flex flex-col gap-4 pb-24">
+            <div class="bot-msg p-4 text-gray-700 max-w-[85%]">
+                Namaste! 🙏 I am Sahayak. <br><b>How would you like to talk today?</b>
+            </div>
+            
+            <!-- Initial Choice Buttons -->
+            <div id="initial-choice" class="flex flex-col gap-2">
+                <button onclick="setMode('voice')" class="bg-white border-2 border-blue-600 text-blue-600 p-4 rounded-xl font-bold flex items-center justify-between hover:bg-blue-50">
+                    <span><i class="fas fa-microphone mr-2"></i> Use Voice Over</span>
+                    <i class="fas fa-chevron-right text-xs"></i>
+                </button>
+                <button onclick="setMode('chat')" class="bg-white border-2 border-gray-300 text-gray-600 p-4 rounded-xl font-bold flex items-center justify-between hover:bg-gray-50">
+                    <span><i class="fas fa-keyboard mr-2"></i> Use Typing</span>
+                    <i class="fas fa-chevron-right text-xs"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Controls Area -->
+        <div class="absolute bottom-0 w-full p-4 bg-white border-t border-gray-200">
+            <!-- Typing View (Hidden by default) -->
+            <div id="type-controls" class="hidden flex gap-2">
+                <input id="text-input" type="text" placeholder="Explain your problem..." class="flex-1 bg-gray-100 rounded-full px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <button onclick="handleTextSubmit()" class="bg-blue-600 text-white w-12 h-12 rounded-full shadow-lg">
+                    <i class="fas fa-paper-plane"></i>
+                </button>
+            </div>
+
+            <!-- Voice View (Hidden by default) -->
+            <div id="voice-controls" class="hidden flex flex-col items-center">
+                <p id="mic-status" class="text-xs font-bold text-gray-400 mb-2 uppercase">Tap to Speak</p>
+                <button id="mic-btn" class="w-16 h-16 bg-blue-600 text-white rounded-full shadow-xl text-2xl transition-all">
+                    <i class="fas fa-microphone"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. VIRTUAL BACKEND SIMULATION ---
+        const VirtualBackend = {
+            db: [], // Stores all grievances
+            process: function(userInput) {
+                const text = userInput.toLowerCase();
+                let department = "General Admin";
+                
+                // Logic to route to departments
+                if (text.includes("light") || text.includes("electricity")) department = "Electricity Dept";
+                else if (text.includes("water") || text.includes("leak")) department = "Water Board";
+                else if (text.includes("garbage") || text.includes("trash") || text.includes("clean")) department = "Sanitation Dept";
+                else if (text.includes("road") || text.includes("pothole")) department = "PWD (Roads)";
+
+                const ticketId = "SHK-" + Math.floor(100000 + Math.random() * 900000);
+                const entry = { id: ticketId, msg: userInput, dept: department, status: "LODGED", time: new Date() };
+                this.db.push(entry);
+                return entry;
+            }
+        };
+
+        // --- 2. GLOBAL STATE ---
+        let selectedMode = null;
+        const chatWindow = document.getElementById('chat-window');
+        const micBtn = document.getElementById('mic-btn');
+        const micStatus = document.getElementById('mic-status');
+
+        // --- 3. SPEECH RECOGNITION (FIXED FOR MOBILE/PC) ---
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        let recognition = null;
+
+        if (SpeechRecognition) {
+            recognition = new SpeechRecognition();
+            recognition.continuous = false;
+            recognition.lang = 'en-IN'; // Change to 'hi-IN' for Hindi
+
+            recognition.onstart = () => {
+                micBtn.classList.add('pulse', 'bg-red-500');
+                micStatus.innerText = "Listening...";
+            };
+
+            recognition.onresult = (event) => {
+                const text = event.results[0][0].transcript;
+                submitGrievance(text);
+            };
+
+            recognition.onerror = (e) => {
+                console.error(e);
+                alert("Microphone Error: " + e.error + ". Make sure you are using HTTPS and have granted permission.");
+            };
+
+            recognition.onend = () => {
+                micBtn.classList.remove('pulse', 'bg-red-500');
+                micStatus.innerText = "Tap to Speak Again";
+            };
+        }
+
+        // --- 4. FUNCTIONS ---
+        function setMode(mode) {
+            selectedMode = mode;
+            document.getElementById('initial-choice').style.display = 'none';
+            
+            if(mode === 'voice') {
+                document.getElementById('voice-controls').classList.remove('hidden');
+                speak("I am ready. Tell me your problem.");
+                addMessage("Bot", "Voice Mode Activated. Click the blue button and speak naturally.");
+            } else {
+                document.getElementById('type-controls').classList.remove('hidden');
+                addMessage("Bot", "Typing Mode Activated. Please type your complaint below.");
+            }
+        }
+
+        function micClicked() {
+            if(!recognition) return alert("Your browser doesn't support Voice. Please use Chrome.");
+            try { recognition.start(); } catch(e) { console.log("Already active"); }
+        }
+
+        micBtn.onclick = micClicked;
+
+        function handleTextSubmit() {
+            const input = document.getElementById('text-input');
+            if(input.value.trim()) {
+                submitGrievance(input.value);
+                input.value = "";
+            }
+        }
+
+        function submitGrievance(text) {
+            addMessage("User", text);
+            
+            // Call Virtual Backend
+            setTimeout(() => {
+                const result = VirtualBackend.process(text);
+                const reply = `Received! I have sent your complaint to the <b>${result.dept}</b>. Your Ticket Number is <b>${result.id}</b>.`;
+                addMessage("Bot", reply);
+                speak(reply.replace(/<[^>]*>/g, '')); // Speak without HTML tags
+            }, 800);
+        }
+
+        function addMessage(sender, text) {
+            const div = document.createElement('div');
+            div.className = sender === "Bot" ? "bot-msg p-4 text-gray-700 max-w-[85%]" : "user-msg p-4 max-w-[85%]";
+            div.innerHTML = text;
+            chatWindow.appendChild(div);
+            chatWindow.scrollTop = chatWindow.scrollHeight;
+        }
+
+        function speak(text) {
+            if ('speechSynthesis' in window) {
+                const msg = new SpeechSynthesisUtterance(text);
+                msg.rate = 0.9; // Slightly slower for clarity
+                window.speechSynthesis.speak(msg);
+            }
+        }
+
+        // Handle Enter Key
+        document.getElementById('text-input').onkeypress = (e) => { if(e.key === 'Enter') handleTextSubmit(); };
+    </script>
+</body>
+</html>
